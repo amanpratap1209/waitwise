@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>WaitWise – Know Before You Go</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="css/styles.css" />
+</head>
+<body>
+  <header class="topbar" id="ww-header"></header>
+
+  <main class="page-main" id="ww-main"></main>
+
+  <footer class="site-footer">
+    <span><strong>WaitWise</strong> – Know Before You Go · Sample queue data saved locally in your browser</span>
+  </footer>
+
+  <div class="toast-stack" id="ww-toasts" aria-live="polite"></div>
+
+  <!-- Core modules (zero build step, works offline) -->
+  <script src="js/data.js"></script>
+  <script src="js/prediction-engine.js"></script>
+  <script src="js/store.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
