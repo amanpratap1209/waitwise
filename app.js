@@ -71,11 +71,10 @@
   }
 
   const initialSession = loadSession();
-  const initialHasAccounts = loadAccounts().length > 0;
 
   const ui = {
     session: initialSession, // { id, name, email, role } | null
-    authScreen: initialHasAccounts ? 'login' : 'signup', // 'signup' | 'login'
+    authScreen: 'login',     // Always start on dual Sign In page ('login' | 'signup')
     signupRole: 'visitor',
     signupError: '',
     visitorLoginError: '',
@@ -94,7 +93,13 @@
     reportLevel: 'moderate',
     // Staff panel state
     staffPlaceId: 'lko-city-care',
-    staffServiceIdx: 0
+    staffServiceIdx: 0,
+    staffCreateOpen: false,
+    staffCreateCity: 'lucknow',
+    staffCreateAreaMode: 'existing', // 'existing' | 'new'
+    staffCreateArea: '',
+    staffCreateError: '',
+    staffDraft: { name: '', category: 'hospital', address: '', openHours: '9:00 AM – 6:00 PM', serviceName: 'Registration, OPD' }
   };
 
   function esc(str) {
@@ -151,14 +156,11 @@
         </div>
       `;
     } else {
-      const hasAccounts = loadAccounts().length > 0;
       rightHtml = `
         <div class="user-session-bar">
           ${ui.authScreen === 'login'
             ? `<button type="button" class="btn btn-secondary btn-sm" id="btn-go-signup">Create Account</button>`
-            : hasAccounts
-              ? `<button type="button" class="btn btn-secondary btn-sm" id="btn-go-login">Back to Sign In</button>`
-              : ''}
+            : `<button type="button" class="btn btn-secondary btn-sm" id="btn-go-login">← Back to Sign In</button>`}
         </div>
       `;
     }
@@ -281,9 +283,7 @@
           <button type="submit" class="btn btn-primary btn-lg w-full">Create Account &amp; Continue to Sign In →</button>
         </form>
 
-        ${accounts.length > 0
-          ? `<div class="auth-footer-link">Already a member? <button type="button" class="link-btn" id="link-to-login">Go to Sign In page</button></div>`
-          : ''}
+        <div class="auth-footer-link">Already have an account? <button type="button" class="link-btn" id="link-to-login">Back to Sign In page</button></div>
       </div>
     `;
 
@@ -453,7 +453,11 @@
       const match = list.find((a) => a.email === email && a.role === role);
 
       if (!match) {
-        const msg = `No ${role === 'staff' ? 'Staff' : 'Visitor'} account found for "${email}". Please create one first.`;
+        const otherRole = role === 'staff' ? 'visitor' : 'staff';
+        const existsInOther = list.some((a) => a.email === email && a.role === otherRole);
+        const msg = existsInOther
+          ? `This email/username is registered as ${otherRole.toUpperCase()}, not ${role.toUpperCase()}. Please use the ${otherRole === 'staff' ? 'Staff' : 'Visitor'} sign-in card or create a ${role} account.`
+          : `No ${role === 'staff' ? 'Staff' : 'Visitor'} account found for "${email}". Click "Create fresh account" below to register first.`;
         if (role === 'staff') ui.staffLoginError = msg;
         else ui.visitorLoginError = msg;
         renderDualLoginScreen(main);
@@ -1023,7 +1027,105 @@
     bindBannerActions(main);
   }
 
-  // ---------------- Staff Panel (Simple Live Queue Control) ----------------
+  // ---------------- Staff Panel (Live Queue Control + Create Own Institute) ----------------
+  function renderStaffCreateForm(state) {
+    const areas = getCityAreas(state, ui.staffCreateCity);
+    const catChoices = CATEGORIES.filter((c) => c.id !== 'all');
+    const isNewArea = ui.staffCreateAreaMode === 'new' || areas.length === 0;
+    const selectedArea = !isNewArea && areas.includes(ui.staffCreateArea) ? ui.staffCreateArea : (areas[0] || '');
+
+    return `
+      <form class="panel" id="form-staff-create-inst" style="margin-bottom:20px;border-color:var(--primary-border);">
+        <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin-bottom:14px;">
+          <div>
+            <h3>Create Your Own Institute</h3>
+            <p class="panel-sub" style="margin-bottom:0;">Add your institute in any existing or brand-new area. It becomes immediately visible to Visitors.</p>
+          </div>
+          <button type="button" class="btn btn-secondary btn-sm" id="btn-cancel-create-inst">Cancel</button>
+        </div>
+
+        ${ui.staffCreateError ? `<div class="auth-error" style="margin-bottom:12px;">${esc(ui.staffCreateError)}</div>` : ''}
+
+        <div class="form-row" style="margin-bottom:12px;">
+          <div class="field">
+            <label for="ci-name">Institute Name *</label>
+            <input id="ci-name" name="name" class="input" placeholder="e.g. Hope Care Hospital" value="${esc(ui.staffDraft.name)}" required />
+          </div>
+          <div class="field">
+            <label for="ci-category">Type *</label>
+            <select id="ci-category" name="category" class="select">
+              ${catChoices.map((c) => `<option value="${c.id}" ${ui.staffDraft.category === c.id ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}
+            </select>
+          </div>
+        </div>
+
+        <div class="form-row" style="margin-bottom:12px;">
+          <div class="field">
+            <label for="ci-city">City *</label>
+            <select id="ci-city" name="city" class="select">
+              ${CITIES.map((c) => `<option value="${c.id}" ${ui.staffCreateCity === c.id ? 'selected' : ''}>${esc(c.name)}, ${esc(c.state)}</option>`).join('')}
+            </select>
+          </div>
+          <div class="field">
+            <label for="ci-area-select">Area *</label>
+            <select id="ci-area-select" class="select">
+              ${areas.map((a) => `<option value="${esc(a)}" ${!isNewArea && selectedArea === a ? 'selected' : ''}>${esc(a)}</option>`).join('')}
+              <option value="__new__" ${isNewArea ? 'selected' : ''}>+ Add new area...</option>
+            </select>
+          </div>
+        </div>
+
+        ${isNewArea
+          ? `
+          <div class="field" style="margin-bottom:12px;">
+            <label for="ci-new-area">New Area Name *</label>
+            <input id="ci-new-area" name="newArea" class="input" placeholder="e.g. Jankipuram, Rajajipuram, Mahanagar" required />
+          </div>`
+          : ''}
+
+        <div class="form-row" style="margin-bottom:12px;">
+          <div class="field">
+            <label for="ci-address">Full Address (optional)</label>
+            <input id="ci-address" name="address" class="input" placeholder="Street / landmark" value="${esc(ui.staffDraft.address)}" />
+          </div>
+          <div class="field">
+            <label for="ci-hours">Opening Hours</label>
+            <input id="ci-hours" name="openHours" class="input" value="${esc(ui.staffDraft.openHours)}" />
+          </div>
+        </div>
+
+        <div class="field" style="margin-bottom:12px;">
+          <label for="ci-services">Services / Counters (comma-separated) *</label>
+          <input id="ci-services" name="serviceName" class="input" value="${esc(ui.staffDraft.serviceName)}" placeholder="e.g. Registration, OPD, Pharmacy" required />
+        </div>
+
+        <div class="form-row" style="margin-bottom:12px;">
+          <div class="field">
+            <label for="ci-total-c">Total Counters</label>
+            <input id="ci-total-c" type="number" min="1" max="20" name="totalCounters" class="input" value="2" />
+          </div>
+          <div class="field">
+            <label for="ci-avg">Avg Service Time (min/person)</label>
+            <input id="ci-avg" type="number" min="1" max="60" name="avgServiceTime" class="input" value="5" />
+          </div>
+        </div>
+
+        <div class="form-row" style="margin-bottom:14px;align-items:end;">
+          <div class="field">
+            <label for="ci-init-q">Initial People Waiting</label>
+            <input id="ci-init-q" type="number" min="0" max="200" name="initialQueue" class="input" value="0" />
+          </div>
+          <label style="display:flex;align-items:center;gap:8px;font-size:0.86rem;font-weight:600;padding:10px 0;cursor:pointer;">
+            <input type="checkbox" name="digitalTokensEnabled" checked style="accent-color:var(--primary);width:16px;height:16px;" />
+            Allow visitor online registration &amp; tokens
+          </label>
+        </div>
+
+        <button type="submit" class="btn btn-primary w-full">Create Institute &amp; Publish Live →</button>
+      </form>
+    `;
+  }
+
   function renderStaffScreen(main, state) {
     let place = state.places.find((p) => p.id === ui.staffPlaceId);
     if (!place) {
@@ -1043,12 +1145,19 @@
       <div class="section-top">
         <div>
           <h2>Staff Queue Control</h2>
-          <p class="section-sub">Update counts or serve tokens here — visitors see changes instantly (even in another open tab).</p>
+          <p class="section-sub">Update counts, serve tokens, or create your own institute — visitors see changes instantly.</p>
         </div>
-        <select id="staff-place-select" class="select" style="width:auto;min-width:240px;">
-          ${state.places.map((p) => `<option value="${p.id}" ${p.id === place.id ? 'selected' : ''}>${esc(p.name)} (${esc(p.area)})</option>`).join('')}
-        </select>
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+          <select id="staff-place-select" class="select" style="width:auto;min-width:230px;">
+            ${state.places.map((p) => `<option value="${p.id}" ${p.id === place.id ? 'selected' : ''}>${esc(p.name)} (${esc(p.area)})</option>`).join('')}
+          </select>
+          <button type="button" class="btn btn-primary btn-sm" id="btn-open-create-inst">
+            ${ui.staffCreateOpen ? 'Hide Form' : '+ Create Institute'}
+          </button>
+        </div>
       </div>
+
+      ${ui.staffCreateOpen ? renderStaffCreateForm(state) : ''}
 
       <div class="service-tabs">
         ${place.services
@@ -1140,6 +1249,120 @@
       ui.staffServiceIdx = 0;
       renderStaffScreen(main, STORE.getState());
     });
+
+    const toggleCreateBtn = main.querySelector('#btn-open-create-inst');
+    if (toggleCreateBtn) {
+      toggleCreateBtn.addEventListener('click', () => {
+        ui.staffCreateOpen = !ui.staffCreateOpen;
+        ui.staffCreateError = '';
+        if (ui.staffCreateOpen) {
+          ui.staffCreateCity = place.city || ui.city;
+          const areas = getCityAreas(STORE.getState(), ui.staffCreateCity);
+          ui.staffCreateAreaMode = areas.length ? 'existing' : 'new';
+          ui.staffCreateArea = areas[0] || '';
+        }
+        renderStaffScreen(main, STORE.getState());
+      });
+    }
+
+    const cancelCreateBtn = main.querySelector('#btn-cancel-create-inst');
+    if (cancelCreateBtn) {
+      cancelCreateBtn.addEventListener('click', () => {
+        ui.staffCreateOpen = false;
+        ui.staffCreateError = '';
+        renderStaffScreen(main, STORE.getState());
+      });
+    }
+
+    const createForm = main.querySelector('#form-staff-create-inst');
+    if (createForm) {
+      const ciCity = createForm.querySelector('#ci-city');
+      const ciAreaSel = createForm.querySelector('#ci-area-select');
+
+      const saveDraft = () => {
+        ui.staffDraft = {
+          name: (createForm.querySelector('#ci-name') || {}).value || '',
+          category: (createForm.querySelector('#ci-category') || {}).value || 'hospital',
+          address: (createForm.querySelector('#ci-address') || {}).value || '',
+          openHours: (createForm.querySelector('#ci-hours') || {}).value || '9:00 AM – 6:00 PM',
+          serviceName: (createForm.querySelector('#ci-services') || {}).value || 'Registration, OPD'
+        };
+      };
+
+      if (ciCity) {
+        ciCity.addEventListener('change', (e) => {
+          saveDraft();
+          ui.staffCreateCity = e.target.value;
+          const areas = getCityAreas(STORE.getState(), ui.staffCreateCity);
+          ui.staffCreateAreaMode = areas.length ? 'existing' : 'new';
+          ui.staffCreateArea = areas[0] || '';
+          renderStaffScreen(main, STORE.getState());
+        });
+      }
+
+      if (ciAreaSel) {
+        ciAreaSel.addEventListener('change', (e) => {
+          saveDraft();
+          if (e.target.value === '__new__') {
+            ui.staffCreateAreaMode = 'new';
+            ui.staffCreateArea = '';
+          } else {
+            ui.staffCreateAreaMode = 'existing';
+            ui.staffCreateArea = e.target.value;
+          }
+          renderStaffScreen(main, STORE.getState());
+        });
+      }
+
+      createForm.addEventListener('submit', (e) => {
+        e.preventDefault();
+        const fd = new FormData(createForm);
+        const name = String(fd.get('name') || '').trim();
+        const areaSelVal = ciAreaSel ? ciAreaSel.value : '__new__';
+        const areaName = areaSelVal === '__new__'
+          ? String(fd.get('newArea') || '').trim()
+          : areaSelVal.trim();
+
+        if (!name) {
+          ui.staffCreateError = 'Please enter the institute name.';
+          renderStaffScreen(main, STORE.getState());
+          return;
+        }
+        if (!areaName) {
+          ui.staffCreateError = 'Please select an area or enter a new area name.';
+          renderStaffScreen(main, STORE.getState());
+          return;
+        }
+
+        const totalCounters = Math.max(1, Number(fd.get('totalCounters')) || 2);
+        const res = STORE.registerInstitution({
+          name,
+          category: String(fd.get('category') || 'hospital'),
+          city: String(fd.get('city') || ui.staffCreateCity),
+          area: areaName,
+          address: String(fd.get('address') || '').trim() || `${areaName}`,
+          openHours: String(fd.get('openHours') || '9:00 AM – 6:00 PM'),
+          serviceName: String(fd.get('serviceName') || 'Registration'),
+          ownerName: ui.session ? ui.session.name : 'Staff',
+          phone: '',
+          totalCounters,
+          activeCounters: totalCounters,
+          avgServiceTime: Math.max(1, Number(fd.get('avgServiceTime')) || 5),
+          initialQueue: Math.max(0, Number(fd.get('initialQueue')) || 0),
+          digitalTokensEnabled: fd.get('digitalTokensEnabled') === 'on',
+          autoVerify: true
+        });
+
+        if (res.ok && res.place) {
+          ui.staffPlaceId = res.place.id;
+          ui.staffServiceIdx = 0;
+          ui.staffCreateOpen = false;
+          ui.staffCreateError = '';
+          ui.staffDraft = { name: '', category: 'hospital', address: '', openHours: '9:00 AM – 6:00 PM', serviceName: 'Registration, OPD' };
+          renderStaffScreen(main, STORE.getState());
+        }
+      });
+    }
 
     main.querySelectorAll('[data-staff-svc]').forEach((btn) => {
       btn.addEventListener('click', () => {
