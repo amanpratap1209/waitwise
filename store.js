@@ -244,16 +244,46 @@
       return { ok: true };
     },
 
-    // ---------- Register New Institution (goes to Admin Pending Queue) ----------
+    // ---------- Register New Institution (Staff instant-live OR Admin Pending Queue) ----------
     registerInstitution(data) {
       const id = uid('inst');
+      const autoVerify = Boolean(data.autoVerify);
+      const totalC = Math.max(1, Number(data.totalCounters) || 2);
+      const activeC = Math.max(1, Math.min(totalC, Number(data.activeCounters) || totalC));
+      const initQ = Math.max(0, Number(data.initialQueue) || 0);
+      const avgTime = Math.max(1, Number(data.avgServiceTime) || 5);
+
+      // Allow single service OR comma-separated services (e.g. "Registration, OPD, Pharmacy")
+      const rawServiceNames = String(data.serviceName || 'Registration')
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean);
+      const serviceNames = rawServiceNames.length ? rawServiceNames : ['Registration'];
+
+      const services = serviceNames.map((svcName, idx) => {
+        const qCount = idx === 0 ? initQ : 0;
+        const slug = svcName.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || `svc-${idx + 1}`;
+        return {
+          id: `${slug}-${idx + 1}`,
+          name: svcName,
+          peopleWaiting: qCount,
+          activeCounters: activeC,
+          totalCounters: totalC,
+          avgServiceTime: avgTime,
+          currentToken: 1,
+          nextToken: qCount + 2,
+          arrivalRate: 1.0,
+          dailyServed: 0
+        };
+      });
+
       const newPlace = {
         id,
         name: data.name.trim(),
         city: data.city,
         area: data.area.trim(),
-        address: data.address.trim(),
-        category: data.category,
+        address: (data.address || '').trim() || `${data.area.trim()}, ${data.city}`,
+        category: data.category || 'hospital',
         distanceKm: Number((1.2 + Math.random() * 4.5).toFixed(1)),
         mapX: 28 + Math.round(Math.random() * 48),
         mapY: 22 + Math.round(Math.random() * 48),
@@ -263,47 +293,52 @@
         closeHour: 18,
         facilities: ['New Partner', 'AC Waiting Hall'],
         travelMinutes: Math.max(5, Math.round(3.4 * 2.5 + 2)),
-        verified: false,
-        verificationStatus: 'pending',
+        verified: autoVerify,
+        verificationStatus: autoVerify ? 'verified' : 'pending',
         digitalTokensEnabled: Boolean(data.digitalTokensEnabled),
-        openHours: data.openHours.trim() || '9:00 AM – 6:00 PM',
-        phone: data.phone.trim() || '+91 522 000 0000',
+        openHours: (data.openHours || '').trim() || '9:00 AM – 6:00 PM',
+        phone: (data.phone || '').trim() || '+91 522 000 0000',
         sourceType: 'institution',
         paused: false,
         pauseReason: '',
         thresholds: { low: 15, moderate: 30, high: 60 },
         lastUpdated: Date.now(),
-        submittedBy: data.ownerName.trim() || 'Staff Representative',
+        submittedBy: (data.ownerName || '').trim() || 'Staff Representative',
         submittedAt: Date.now(),
-        services: [
-          {
-            id: 'main',
-            name: data.serviceName.trim() || 'General Counter',
-            peopleWaiting: Math.max(0, Number(data.initialQueue) || 4),
-            activeCounters: Math.max(1, Number(data.activeCounters) || 2),
-            totalCounters: Math.max(1, Number(data.totalCounters) || 2),
-            avgServiceTime: Math.max(2, Number(data.avgServiceTime) || 5),
-            currentToken: 1,
-            nextToken: (Number(data.initialQueue) || 4) + 2,
-            arrivalRate: 1.0,
-            dailyServed: 0
-          }
-        ],
+        services,
         hourlyBase: 22,
         hourlyProfile: [20, 26, 30, 24, 14, 14, 18, 22, 24, 20, 14, 10],
         weeklyProfile: [28, 22, 20, 24, 25, 29, 14],
         totalVisitsToday: 0,
-        historyNote: 'Newly onboarded institution pending Admin verification.'
+        historyNote: autoVerify
+          ? 'Added directly by Staff — live for visitors.'
+          : 'Newly onboarded institution pending Admin verification.'
       };
       state.places.unshift(newPlace);
-      pushActivity('admin', `New institution registration: ${newPlace.name} (${newPlace.area}) awaiting verification.`);
+      pushActivity(
+        autoVerify ? 'institution' : 'admin',
+        autoVerify
+          ? `Staff created ${newPlace.name} (${newPlace.area}) — now live for visitors.`
+          : `New institution registration: ${newPlace.name} (${newPlace.area}) awaiting verification.`
+      );
       pushNotification({
         type: 'info',
-        title: 'Verification request submitted',
-        message: `${newPlace.name} is now in the Admin Verification Queue.`,
+        title: autoVerify ? 'New institute live!' : 'Verification request submitted',
+        message: autoVerify
+          ? `${newPlace.name} in ${newPlace.area} is now available for visitors.`
+          : `${newPlace.name} is now in the Admin Verification Queue.`,
         placeId: id
       });
-      persist({ kind: 'register_institution', toast: { type: 'success', text: `${newPlace.name} submitted! Switch to Admin tab to verify.` } });
+      persist({
+        kind: 'register_institution',
+        placeId: id,
+        toast: {
+          type: 'success',
+          text: autoVerify
+            ? `${newPlace.name} (${newPlace.area}) created & visible to visitors!`
+            : `${newPlace.name} submitted! Switch to Admin tab to verify.`
+        }
+      });
       return { ok: true, place: newPlace };
     },
 
